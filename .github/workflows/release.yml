@@ -67,17 +67,24 @@ jobs:
   publish:
     needs: version
     runs-on: ubuntu-latest
-    # The registry token lives in this environment, which only main may
-    # deploy to, so a workflow pushed to another branch cannot read it.
+    # No registry token is stored. The crates.io trusted publisher for each
+    # crate is bound to this workflow file and this environment, and the
+    # environment only deploys from main, so a workflow pushed to another
+    # branch cannot obtain a publish token.
     environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
       - name: Publish to crates.io
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: |
           # Publish in dependency order; --no-verify skips build (CI already tests)
           for crate in audiflow-preset-core audiflow-preset-server audiflow-preset-editor; do
