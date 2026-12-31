@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Documents the file structure and format contract between this editor and the preset data repository (`audiflow-preset`), which holds config data for all environments (prod, staging, dev) on separate versioned branches.
+Documents the file structure and format contract between this editor and the preset data repository (`audiflow-preset`), which holds config data for the prod and dev channels on its `main` and `develop` branches and deploys it from tags.
 
 ## Scope
 
@@ -37,9 +37,9 @@ The editor expects and produces this directory layout in the data directory:
 presets/
   meta.json                         # Root index: dataVersion, schemaVersion, pattern summaries
   {presetId}/
-    meta.json                       # Pattern metadata: id, feedUrls, podcastGuid, yearGroupedEpisodes, playlists[]
+    meta.json                       # Pattern metadata: id, feedUrls, podcastGuid, yearGroupedEpisodes, showEpisodeThumbnail, playlists[]
     playlists/
-      {playlistId}.json             # Playlist definition: resolverType, filters, groups, sort, display
+      {playlistId}.json             # Playlist definition: grouping, priority, filters, selector, listing and item display
 ```
 
 ### File-level schema mapping
@@ -72,15 +72,14 @@ presets/
 Editor writes -> Local data repo clone -> User pushes -> CI deploys -> GitHub Pages -> App fetches
 ```
 
-The `main` branch holds infrastructure only. Data and vendored schemas live on env/version branches:
+Data and vendored schemas live at the root of the data repo's `main` branch. Deployment is tag-driven; per `(env, major)` the highest-minor tag is deployed:
 
-| Branch | Deploy path |
-|--------|------------|
-| `prod/v{N}` | `/assets/v{N}/` |
-| `stg/v{N}` | `/assets-stg/v{N}/` |
-| `dev/v{N}` | `/assets-dev/v{N}/` |
+| Tag | Deploy path |
+|-----|------------|
+| `prod/v{N}.{m}` | `/assets/v{N}/` |
+| `dev/v{N}.{m}` | `/assets-dev/v{N}/` |
 
-Branch flow per version: `dev/v{N}` -> PR -> `stg/v{N}` -> PR -> `prod/v{N}`
+CI (`bump-versions.yml`) cuts `prod/*` tags on each push to `main` and `dev/*` tags on each push to `develop` that changes presets (after `bump-versions`). A `dev/*` tag can also be pushed by hand on an unmerged PR commit to preview it. The app's dev and stg flavors both read `/assets-dev/`. See `audiflow-preset` docs/architecture/multi-env-deploy.md.
 
 ## Integration assumptions
 

@@ -163,7 +163,7 @@ episodeFilters   -->  filter episodes before processing
 |-------|------|----------|-------------|
 | `id` | string | yes | Unique within the preset. Must match filename (without `.json`). |
 | `displayName` | string | yes | Name shown to users in the app. |
-| `priority` | integer | no | Default `0`. Lower numbers claim episodes first. Playlists with filters always run before filter-less ones. |
+| `priority` | integer | yes | Lower numbers claim episodes first. Playlists with filters always run before filter-less ones. |
 
 ```json
 {
@@ -229,7 +229,7 @@ Required. Defines how episodes are organized into groups.
 }
 ```
 
-**Legacy note:** In v4, `resolverType` was a top-level field and `numberingExtractor` lived at root level. Both are accepted as aliases during migration.
+**Legacy note:** In v4, `resolverType` was a top-level field and `numberingExtractor` lived at root level. The v8 schema rejects both at the top level (`additionalProperties: false`).
 
 ---
 
@@ -274,28 +274,19 @@ Optional. Controls how the group list is arranged.
 |-------|------|---------|-------------|
 | `sort` | SortRule | natural order | Sort rule for groups. See [Sort Rules](#sort-rules). |
 | `userSortable` | boolean | `true` | Allow users to flip between ascending/descending. |
-| `sectionBy` | object | -- | Controls section headers in the list. |
-
-**sectionBy:**
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `year` | object | `{ "pin": boolean }` -- when `pin` is true, each group is pinned to the year of its earliest episode. |
-| `seasonNumber` | boolean | When true, groups are sectioned by season number. |
+| `yearBinding` | enum | `"none"` | How groups relate to year sections: `"none"` (flat list), `"pinToYear"` (each group appears once, under the year of its earliest episode), or `"splitByYear"` (a group appears once for every year it has episodes in). |
 
 ```json
 {
   "groupListing": {
     "sort": { "field": "playlistNumber", "order": "ascending" },
     "userSortable": true,
-    "sectionBy": {
-      "year": { "pin": true }
-    }
+    "yearBinding": "pinToYear"
   }
 }
 ```
 
-**Legacy note:** Replaces v4 `groupList`. The v4 `groupList.yearBinding` is replaced by `groupListing.sectionBy`. The v4 `groupList.showDateRange` moved to `groupItem.showDateRange`.
+**Legacy note:** Replaces v4 `groupList`. The v4 `groupList.yearBinding` moved to `groupListing.yearBinding` with the same values. The v4 `groupList.showDateRange` moved to `groupItem.showDateRange`.
 
 ---
 
@@ -382,7 +373,7 @@ Optional. Default display settings for individual episode rows. Overridable per-
 
 ### Legacy v4 Fields
 
-The following top-level fields are accepted as aliases during v4-to-v5 migration. Use v5 equivalents for new configurations.
+The following top-level fields were renamed or moved in v5. The v8 schema rejects them (`additionalProperties: false`). The `preset_core` models do not: `PlaylistDefinition` has no `deny_unknown_fields`, so deserialization silently ignores an old field (it has no effect, and is not treated as an alias for its replacement), and `format` drops it when it rewrites the file. Use this table to migrate old configs.
 
 | Legacy v4 Field | v5 Equivalent | Migration Notes |
 |-----------------|---------------|-----------------|
@@ -391,13 +382,13 @@ The following top-level fields are accepted as aliases during v4-to-v5 migration
 | `numberingExtractor` | `grouping.numberingExtractor` | Moved into grouping block. |
 | `presentation` | `selector` | `"combined"` = no selector. |
 | `groupList` | `groupListing` + `groupItem` | Split: collection settings to `groupListing`, item settings to `groupItem`. |
-| `groupList.yearBinding` | `groupListing.sectionBy` | Expanded to support multiple sectioning axes. |
+| `groupList.yearBinding` | `groupListing.yearBinding` | Moved; same values (`none`, `pinToYear`, `splitByYear`). |
 | `groupList.showDateRange` | `groupItem.showDateRange` | Moved from collection to item level. |
 | `titleExtractor` (top-level) | `groupItem.titleExtractor` | Moved to where it semantically belongs. |
 | `prependSeasonNumber` | `groupItem.prependSeasonNumber` | Moved to where it semantically belongs. |
 | `episodeList` | `episodeListing` + `episodeItem` | Split: collection settings to `episodeListing`, item settings to `episodeItem`. |
 | `episodeList.titleExtractor` | `episodeItem.titleExtractor` | Moved from collection to item level. |
-| `episodeExtractor` | `grouping.numberingExtractor` | Deprecated v3 alias for `numberingExtractor`. |
+| `episodeExtractor` | `grouping.numberingExtractor` | Old v3 name for `numberingExtractor`; no longer accepted as an alias. |
 
 ---
 
@@ -483,19 +474,20 @@ Groups episodes by matching titles against patterns defined in `grouping.staticC
       {
         "id": "main-series",
         "displayName": "Main Series",
-        "pattern": "\\[\\d+-\\d+\\]"
+        "pattern": { "source": "title", "pattern": "\\[\\d+-\\d+\\]" }
       },
       {
         "id": "extras",
-        "displayName": "Extras",
-        "pattern": null
+        "displayName": "Extras"
       }
     ]
   }
 }
 ```
 
-### Deprecated Aliases
+### Removed Aliases
+
+Old `grouping.by` names. Neither the v8 schema nor the `preset_core` resolvers accept them; only the four values above are valid, so configs using these names must be migrated.
 
 | Alias | Maps To |
 |-------|---------|
@@ -640,7 +632,8 @@ Each classifier matches episodes by title pattern. Classifiers are evaluated in 
 |-------|------|----------|-------------|
 | `id` | string | yes | Unique identifier within the playlist. |
 | `displayName` | string | yes | Name shown to users. Always used as-is (not overridden by `titleExtractor`). |
-| `pattern` | string | no | Regex matched against episode titles. Case-insensitive for `titleClassifier` (the legacy `titleDiscovery` fallback stays case-sensitive). Omit to create a catch-all. |
+| `pattern` | object | no | Matcher `{ "source": "title" \| "description", "pattern": "<regex>" }`; the regex is tested against the chosen field. Case-insensitive for `titleClassifier` (the legacy `titleDiscovery` fallback stays case-sensitive). Omit to create a catch-all. |
+| `groupListing` | object | no | Per-classifier override for the group list (`yearBinding`). |
 | `groupItem` | object | no | Per-classifier override for group card display. |
 | `episodeListing` | object | no | Per-classifier override for episode arrangement. |
 | `episodeItem` | object | no | Per-classifier override for episode row display. |
@@ -654,8 +647,9 @@ Each classifier can override playlist-level defaults for display and behavior. O
 
 | Section | Overridable Fields |
 |---------|--------------------|
-| `groupItem` | `showDateRange`, `showThumbnail`, `pinToYear` |
-| `episodeListing` | `sort` |
+| `groupListing` | `yearBinding` |
+| `groupItem` | `showDateRange`, `showThumbnail` |
+| `episodeListing` | `sort`, `showYearHeaders` |
 | `episodeItem` | `titleExtractor`, `showThumbnail` |
 | `numberingExtractor` | All fields (replaces the playlist-level extractor entirely) |
 
@@ -669,7 +663,7 @@ Each classifier can override playlist-level defaults for display and behavior. O
       {
         "id": "main",
         "displayName": "Main Series",
-        "pattern": "\\[\\d+-\\d+\\]",
+        "pattern": { "source": "title", "pattern": "\\[\\d+-\\d+\\]" },
         "groupItem": { "showDateRange": true },
         "episodeListing": {
           "sort": { "field": "episodeNumber", "order": "ascending" }
@@ -685,7 +679,6 @@ Each classifier can override playlist-level defaults for display and behavior. O
       {
         "id": "extras",
         "displayName": "Extras",
-        "pattern": null,
         "groupItem": { "showDateRange": false },
         "episodeListing": {
           "sort": { "field": "publishedAt", "order": "descending" }
@@ -703,11 +696,11 @@ The v4 `GroupDef` type contained `display` and `episodeList` sub-objects that ma
 | v4 GroupDef Field | v5 StaticClassifier Field |
 |-------------------|---------------------------|
 | `display.showDateRange` | `groupItem.showDateRange` |
-| `display.yearBinding` | `groupItem.pinToYear` (for `pinToYear` binding) |
+| `display.yearBinding` | `groupListing.yearBinding` |
 | `episodeList.sort` | `episodeListing.sort` |
 | `episodeList.titleExtractor` | `episodeItem.titleExtractor` |
-| `episodeList.showYearHeaders` | _(not overridable per-classifier in v5)_ |
-| `episodeExtractor` | `numberingExtractor` (deprecated v3 alias) |
+| `episodeList.showYearHeaders` | `episodeListing.showYearHeaders` |
+| `episodeExtractor` | `numberingExtractor` (old v3 name; no longer accepted) |
 
 ---
 

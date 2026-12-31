@@ -8,8 +8,8 @@ locally cloned data repo. Users manage git operations themselves.
 
 Part of the audiflow podcast ecosystem. This repo owns the editor UX, JSON Schema
 definitions (`crates/preset_core/assets/`), and local-first editing workflow. The sibling
-repo `audiflow-preset` holds config JSON files for all environments (prod/staging/dev,
-deployed via GitHub Pages). The `audiflow` Flutter app consumes configs from hosted mirrors.
+repo `audiflow-preset` holds config JSON files for the prod and dev channels (deployed to
+GitHub Pages from `prod/v*` and `dev/v*` tags; the app's stg flavor reads the dev channel). The `audiflow` Flutter app consumes configs from hosted mirrors.
 
 ## Responsibilities
 
@@ -18,7 +18,7 @@ deployed via GitHub Pages). The `audiflow` Flutter app consumes configs from hos
 - Episode resolver logic (seasonNumber, titleClassifier, year, titleDiscovery)
 - Local API server for config CRUD, feed fetching, and live preview
 - CLI tools for validation, formatting, serving, and version bumping
-- Cross-pattern uniqueness enforcement (podcastGuid, feedUrls)
+- Cross-preset uniqueness enforcement (podcastGuid, feedUrls) and preset ID derivation checks
 - Schema HTML doc generation (`make schema-doc`)
 
 ## Non-responsibilities
