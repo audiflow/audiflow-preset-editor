@@ -79,7 +79,7 @@ Data and vendored schemas live at the root of the data repo's `main` branch. Dep
 | `prod/v{N}.{m}` | `/assets/v{N}/` |
 | `dev/v{N}.{m}` | `/assets-dev/v{N}/` |
 
-CI cuts `prod/*` tags on each push to `main` that changes presets (after `bump-versions`); `dev/*` tags are pushed by hand to preview an unmerged PR. The app's dev and stg flavors both read `/assets-dev/`. See `audiflow-preset` docs/architecture/multi-env-deploy.md.
+CI (`bump-versions.yml`) cuts `prod/*` tags on each push to `main` and `dev/*` tags on each push to `develop` that changes presets (after `bump-versions`). A `dev/*` tag can also be pushed by hand on an unmerged PR commit to preview it. The app's dev and stg flavors both read `/assets-dev/`. See `audiflow-preset` docs/architecture/multi-env-deploy.md.
 
 ## Integration assumptions
 

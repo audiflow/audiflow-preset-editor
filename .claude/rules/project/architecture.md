@@ -206,12 +206,12 @@ CLI binary (`audiflow-editor`) built with `clap`. Provides subcommands:
 
 | Command | Purpose |
 |---------|---------|
-| `serve` | Start the API server (`--data-dir .`, `--host 127.0.0.1`, `--port 8080`, `--static-dir`); requires `presets/meta.json` (or legacy `patterns/meta.json`) |
+| `serve` | Start the API server (`--data-dir .`, `--host 127.0.0.1`, `--port 8080`, `--static-dir`); starts when `presets/meta.json` or legacy `patterns/meta.json` exists, but the web editor only loads `presets/` (`LocalConfigRepository` has no fallback) |
 | `validate` | Validate configs against JSON schema, plus duplicate root index IDs, cross-preset podcastGuid/feedUrls conflicts, and preset ID derivation; exits 0 (valid), 1 (errors), 2 (file not found); auto-detects schema type from path |
 | `format` | Format/normalize JSON files with `--check` mode for CI |
 | `bump-versions` | Bump `dataVersion` for presets changed since a git ref (`--presets-dir`, `--json`); used by the data repo's CI |
 
-`config_walker` walks the presets directory tree (falling back to legacy `patterns/`) calling a callback per file with detected `SchemaType`.
+`config_walker` walks the presets directory tree for `validate` and `format` (falling back to legacy `patterns/`) calling a callback per file with detected `SchemaType`.
 
 ## preset_react
 
@@ -260,7 +260,7 @@ presets/
 ```
 
 `LocalConfigRepository` reads/writes each level with atomic writes.
-`ConfigAssembler` combines preset meta + playlist files into a unified `PresetConfig`. The legacy `patterns/` directory name is still read when `presets/` is absent.
+`ConfigAssembler` combines preset meta + playlist files into a unified `PresetConfig`. `LocalConfigRepository` always reads `presets/`, so the web editor requires it. Only the `validate`, `format`, and `bump-versions` CLI commands read the legacy `patterns/` directory when `presets/` is absent.
 
 ## Key Design Decisions
 
