@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Documents the file structure and format contract between this editor and the preset data repository (`audiflow-preset`), which holds config data for the prod and dev channels on a single `main` branch and deploys it from tags.
+Documents the file structure and format contract between this editor and the preset data repository (`audiflow-preset`), which holds config data for the prod and dev channels on its `main` and `develop` branches and deploys it from tags.
 
 ## Scope
 
