@@ -13,7 +13,7 @@ audiflow-preset-editor/
 ├── crates/
 │   ├── preset_core/       # Domain models, resolvers, schema, services (pure Rust)
 │   ├── preset_server/     # Local API server (axum)
-│   └── preset_cli/        # CLI binary (serve, validate, format commands)
+│   └── preset_cli/        # CLI binary (serve, validate, format, bump-versions commands)
 └── packages/
     └── preset_react/      # React SPA web editor (TanStack + Zustand + shadcn/ui)
 ```
@@ -22,8 +22,8 @@ audiflow-preset-editor/
 |---------------|------|-------------|
 | `preset_core` | Shared domain layer: models, resolvers, schema, services | serde, jsonschema, regex, chrono |
 | `preset_server` | Local API server: config CRUD, preview, feed caching, file watching | preset_core, axum 0.8, tokio, notify 7, reqwest, feed-rs, rust-embed |
-| `preset_cli` | CLI binary: serve, validate, format subcommands | preset_core, preset_server, clap |
-| `preset_react` | Web editor UI: pattern browsing, config editing, preview | React 19, TanStack Query/Router, Zustand, RHF, Zod 4, CodeMirror 6, i18next, dnd-kit |
+| `preset_cli` | CLI binary: serve, validate, format, bump-versions subcommands | preset_core, preset_server, clap |
+| `preset_react` | Web editor UI: preset browsing, config editing, preview | React 19, TanStack Query/Router, Zustand, RHF, Zod 4, CodeMirror 6, i18next, dnd-kit |
 
 ## Ecosystem Context
 
@@ -36,15 +36,15 @@ User clones data repo locally
 [audiflow-preset-editor]              Local data repo clone         GitHub (remote)
  (this repo)                  read/write  (on user's machine)  push    (source of truth)
  preset_server + preset_react  <────────────────>  JSON files on disk  ──────>  origin/main
-                                                                CI sync
-                                                                ──────>  GitHub Pages / GCS
+                                                             CI tag + deploy
+                                                                ──────>  GitHub Pages
                                                                             ^
                                                                             |
                                                                          audiflow app fetches
 ```
 
 - **audiflow-preset** (data repo): Static JSON files on GitHub, source of truth
-- **GitHub Pages / GCS**: Mirrors the data repo; the mobile app fetches configs from here
+- **GitHub Pages**: Serves the data repo's deploy tags (`prod/v{schemaVersion}.{dataVersion}` under `/assets/v{N}/`, `dev/v{schemaVersion}.{dataVersion}` under `/assets-dev/v{N}/`), built and published by the data repo's CI; the mobile app fetches configs from here
 - **audiflow app**: Consumes configs via `audiflow_domain` with local caching
 - **This repo**: Local web editor that reads/writes files in a cloned data repo
 
@@ -62,19 +62,23 @@ Core types use Rust structs with `serde::Serialize`/`Deserialize`. Custom serial
 |-------|---------|
 | `EpisodeData` | Trait for episode data (id, title, description, season/episode numbers, published_at, image_url) |
 | `SimpleEpisodeData` | Concrete `EpisodeData` implementation with serde support |
-| `Playlist` | A playlist with id, display_name, sort_key, episode_ids, groups, playlist_structure, year_binding |
-| `PlaylistGroup` | A group within a playlist (id, display_name, sort_key, episode_ids, metadata fields) |
-| `PlaylistStructure` | Enum: `Split` (default) or `Grouped` |
+| `Playlist` | A playlist with id, display_name, sort_key, episode_ids, groups, presentation, year_binding |
+| `PlaylistGroup` | A group within a playlist (id, display_name, sort_key, episode_ids, sub_groups, metadata fields) |
+| `Presentation` | Enum: `Separate` (default) or `Combined` |
 | `YearBinding` | Enum: `None` (default), `PinToYear`, `SplitByYear` |
 | `Grouping` | Resolver output: playlists + ungrouped_episode_ids + resolver_type |
-| `PlaylistDefinition` | Per-playlist config: resolver_type, filters, extractors, groups, display settings |
-| `PresetConfig` | Per-podcast config: id, podcast_guid, feed_urls, year_grouped_episodes, playlists |
+| `PlaylistDefinition` | Per-playlist config: id, display_name, priority, episode_filters, grouping, selector, group_listing, group_item, episode_listing, episode_item |
+| `GroupingConfig` | `by` (seasonNumber, year, titleDiscovery, titleClassifier), numbering_extractor, static_classifiers |
+| `SelectorConfig` | partition_by (seasonNumber or year), title_extractor |
+| `PresetConfig` | Per-podcast config: id, podcast_guid, feed_urls, year_grouped_episodes, show_episode_thumbnail, playlists |
 | `PresetMeta` / `PresetSummary` / `RootMeta` | Split config metadata hierarchy |
 | `EpisodeFilters` / `EpisodeFilterEntry` | Require/exclude regex filters on title/description |
-| `GroupDef` | Static group definition with id, display_name, pattern, display, episode_list, numbering_extractor |
-| `GroupListSettings` | year_binding, user_sortable, show_date_range, sort rule |
-| `EpisodeListSettings` | show_year_headers, sort rule, title_extractor |
-| `TitleExtractor` | Regex-based display name extraction with source, pattern, group, template, fallback chain |
+| `GroupDef` | Static classifier with id, display_name, pattern (`Matcher`: source + regex), and group_listing, group_item, episode_listing, episode_item, numbering_extractor overrides |
+| `GroupListingConfig` | year_binding, user_sortable, sort rule |
+| `GroupItemConfig` | show_date_range, pin_to_year, prepend_season_number, show_thumbnail, title_extractor |
+| `EpisodeListingConfig` | show_year_headers, sort rule |
+| `EpisodeItemConfig` | show_thumbnail, title_extractor |
+| `TitleExtractor` | Regex-based display name extraction with source, pattern, template (`${N}` references), fallback chain, fallback_value |
 | `NumberingExtractor` | Season/episode number extraction with primary/fallback patterns and RSS fallback |
 | `SortRule` / `SortField` / `SortOrder` | Group-level sorting (PlaylistNumber, NewestEpisodeDate, Alphabetical) |
 | `EpisodeSortRule` / `EpisodeSortField` | Episode-level sorting (PublishedAt, EpisodeNumber, Title) |
@@ -97,7 +101,7 @@ trait Resolver {
 |----------|----------|
 | `RssResolver` | Groups by `seasonNumber` field (resolver type: `seasonNumber`) |
 | `CategoryResolver` | Groups by regex patterns against group definitions (resolver type: `titleClassifier`) |
-| `YearResolver` | Groups by publication year |
+| `YearResolver` | Groups by publication year (resolver type: `year`) |
 | `TitleAppearanceResolver` | Groups by title pattern, ordered by first appearance (resolver type: `titleDiscovery`) |
 
 `ResolverService` orchestrates the chain:
@@ -109,9 +113,9 @@ trait Resolver {
 5. Sort all episode IDs by `publishedAt` ascending (nulls last)
 6. Return `Grouping` or `None`
 
-Playlist structure determines output shape:
-- `Split`: Each resolver playlist becomes a top-level `Playlist`
-- `Grouped`: Resolver playlists become `PlaylistGroup` entries inside one parent playlist
+`Presentation` determines output shape:
+- `Separate`: Each resolver playlist becomes a top-level `Playlist`
+- `Combined`: Resolver playlists become `PlaylistGroup` entries inside one parent playlist (used for preset definitions)
 
 ### Services
 
@@ -127,14 +131,14 @@ Playlist structure determines output shape:
 Three JSON Schema files embedded via `include_str!` from `crates/preset_core/assets/`:
 
 - `preset-index.schema.json` -- root `meta.json`
-- `preset-meta.schema.json` -- per-pattern `meta.json`
+- `preset-meta.schema.json` -- per-preset `meta.json`
 - `playlist-definition.schema.json` -- playlist definitions
 
 `Validator` struct wraps `jsonschema` crate for runtime validation. Supports `from_embedded()` and `from_dir()` construction. `SchemaType` enum selects which schema to validate against.
 
 ## preset_server
 
-Axum-based local API server with tokio async runtime. Runs on localhost only, no authentication required.
+Axum-based local API server with tokio async runtime. Binds to localhost by default, no authentication required.
 
 ### App State
 
@@ -158,11 +162,13 @@ pub struct AppState {
 |----------|---------|
 | `GET /api/health` | Health check |
 | `GET /api/schema` | Playlist-definition JSON Schema |
-| `GET /api/configs/presets` | List pattern summaries |
-| `POST /api/configs/presets` | Create new pattern (requires id, meta) |
-| `GET /api/configs/presets/{id}` | Get pattern metadata |
-| `DELETE /api/configs/presets/{id}` | Delete pattern and all playlists |
-| `PUT /api/configs/presets/{id}/meta` | Update pattern metadata (merges, preserves dataVersion) |
+| `GET /api/configs/presets` | List preset summaries |
+| `POST /api/configs/presets` | Create new preset (requires id, meta) |
+| `GET /api/configs/presets/identifiers` | List every preset's podcastGuid and feedUrls (uniqueness checks) |
+| `POST /api/configs/derive-pattern-id` | Derive the deterministic preset ID from podcastGuid / feedUrls |
+| `GET /api/configs/presets/{id}` | Get preset metadata |
+| `DELETE /api/configs/presets/{id}` | Delete preset and all playlists |
+| `PUT /api/configs/presets/{id}/meta` | Update preset metadata (merges, preserves dataVersion) |
 | `GET /api/configs/presets/{id}/assembled` | Assemble full config |
 | `GET /api/configs/presets/{id}/playlists/{pid}` | Get playlist definition |
 | `PUT /api/configs/presets/{id}/playlists/{pid}` | Save playlist definition |
@@ -170,6 +176,7 @@ pub struct AppState {
 | `POST /api/configs/validate` | Validate config against schema |
 | `POST /api/configs/preview` | Preview smart playlists from config + feed |
 | `GET /api/feeds?url=...` | Fetch and parse RSS feed (http/https only) |
+| `GET /api/podcasts/search` | Search podcasts by title |
 | `GET /api/events` | SSE stream of file change events |
 | Static fallback | Serves files from `--static-dir` or embedded assets; SPA fallback for extensionless paths |
 
@@ -186,7 +193,7 @@ pub struct AppState {
 ### Local-First Architecture
 
 - Server accepts `--data-dir` flag pointing to a cloned data repo
-- Binds to `127.0.0.1` only
+- Binds to `127.0.0.1` by default (`--host 0.0.0.0` for Docker/LAN access)
 - No authentication required
 - File changes trigger SSE events to connected browsers (via `notify` crate)
 - Feed cache stored in `$dataDir/.cache/feeds/`
@@ -199,11 +206,12 @@ CLI binary (`audiflow-editor`) built with `clap`. Provides subcommands:
 
 | Command | Purpose |
 |---------|---------|
-| `serve` | Start the API server (`--data-dir .`, `--port 8080`, `--static-dir`); validates `presets/meta.json` exists |
-| `validate` | Validate configs against JSON schema; exits 0 (valid), 1 (errors), 2 (file not found); auto-detects schema type from path |
+| `serve` | Start the API server (`--data-dir .`, `--host 127.0.0.1`, `--port 8080`, `--static-dir`); requires `presets/meta.json` (or legacy `patterns/meta.json`) |
+| `validate` | Validate configs against JSON schema, plus duplicate root index IDs, cross-preset podcastGuid/feedUrls conflicts, and preset ID derivation; exits 0 (valid), 1 (errors), 2 (file not found); auto-detects schema type from path |
 | `format` | Format/normalize JSON files with `--check` mode for CI |
+| `bump-versions` | Bump `dataVersion` for presets changed since a git ref (`--presets-dir`, `--json`); used by the data repo's CI |
 
-`config_walker` walks the pattern directory tree calling a callback per file with detected `SchemaType`.
+`config_walker` walks the presets directory tree (falling back to legacy `patterns/`) calling a callback per file with detected `SchemaType`.
 
 ## preset_react
 
@@ -226,9 +234,9 @@ React 19 SPA built with Vite + TypeScript.
 
 | Route | Screen |
 |-------|--------|
-| `/browse` | Pattern listing |
+| `/browse` | Preset listing |
 | `/editor` | Create new config |
-| `/editor/$id` | Edit existing pattern |
+| `/editor/$id` | Edit existing preset |
 | `/feeds` | Feed browser |
 
 ### Key Components
@@ -243,16 +251,16 @@ React 19 SPA built with Vite + TypeScript.
 Configs are stored as a three-level file hierarchy:
 
 ```
-patterns/
-  meta.json                             # Root: version + pattern summaries
+presets/
+  meta.json                             # Root: version + preset summaries
   {presetId}/
-    meta.json                           # Pattern: feedUrls, playlistIds, flags
+    meta.json                           # Preset: feedUrls, playlistIds, flags
     playlists/
       {playlistId}.json                 # PlaylistDefinition
 ```
 
 `LocalConfigRepository` reads/writes each level with atomic writes.
-`ConfigAssembler` combines pattern meta + playlist files into a unified `PresetConfig`.
+`ConfigAssembler` combines preset meta + playlist files into a unified `PresetConfig`. The legacy `patterns/` directory name is still read when `presets/` is absent.
 
 ## Key Design Decisions
 
