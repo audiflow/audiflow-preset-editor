@@ -8,7 +8,7 @@ Provide a local web editor that lets users create and manage smart playlist conf
 
 This repository is part of the audiflow podcast ecosystem:
 - **audiflow** (Flutter app): Consumes configs from hosted mirrors (GitHub Pages)
-- **audiflow-preset** (data repo): Static JSON files for all environments (prod/staging/dev), deployed to GitHub Pages from versioned branches
+- **audiflow-preset** (data repo): Static JSON files on a single `main` branch, deployed to GitHub Pages from `prod/v{N}.{m}` and `dev/v{N}.{m}` tags (the app's stg flavor reads the dev channel)
 - **This repo** (editor): Reads/writes config files in a locally cloned data repo
 
 ## High-level structure

@@ -163,7 +163,7 @@ episodeFilters   -->  filter episodes before processing
 |-------|------|----------|-------------|
 | `id` | string | yes | Unique within the preset. Must match filename (without `.json`). |
 | `displayName` | string | yes | Name shown to users in the app. |
-| `priority` | integer | no | Default `0`. Lower numbers claim episodes first. Playlists with filters always run before filter-less ones. |
+| `priority` | integer | yes | Lower numbers claim episodes first. Playlists with filters always run before filter-less ones. |
 
 ```json
 {
@@ -229,7 +229,7 @@ Required. Defines how episodes are organized into groups.
 }
 ```
 
-**Legacy note:** In v4, `resolverType` was a top-level field and `numberingExtractor` lived at root level. Both are accepted as aliases during migration.
+**Legacy note:** In v4, `resolverType` was a top-level field and `numberingExtractor` lived at root level. The v8 schema rejects both at the top level (`additionalProperties: false`).
 
 ---
 
@@ -382,7 +382,7 @@ Optional. Default display settings for individual episode rows. Overridable per-
 
 ### Legacy v4 Fields
 
-The following top-level fields are accepted as aliases during v4-to-v5 migration. Use v5 equivalents for new configurations.
+The following top-level fields were renamed or moved in v5. The v8 schema and `preset_core` models no longer accept them (`additionalProperties: false`); use this table to migrate old configs.
 
 | Legacy v4 Field | v5 Equivalent | Migration Notes |
 |-----------------|---------------|-----------------|
@@ -496,6 +496,8 @@ Groups episodes by matching titles against patterns defined in `grouping.staticC
 ```
 
 ### Deprecated Aliases
+
+Old `grouping.by` names. The v8 schema accepts only the four values above, so configs using these names must be migrated.
 
 | Alias | Maps To |
 |-------|---------|

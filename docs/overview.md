@@ -24,7 +24,7 @@ operations (commit, push, PR) themselves.
 - Hosting or deploying config data (owned by data repo CI pipelines)
 - Managing git operations on data repos (user responsibility)
 - Mobile app playback, caching, or UI (owned by `audiflow` Flutter app)
-- Production, staging, or dev data content (owned by `audiflow-preset` repo, branched by environment)
+- Production, staging, or dev data content (owned by the `audiflow-preset` repo, deployed from `prod/*` and `dev/*` tags on its `main` branch)
 
 ## Main concepts
 
